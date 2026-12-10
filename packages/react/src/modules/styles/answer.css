@@ -242,7 +242,7 @@
   box-shadow: none;
   color: var(--aic-m-ink-2);
   font: inherit;
-  font-size: 14.5px;
+  font-size: 0.9em;
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
   table-layout: auto;

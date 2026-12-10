@@ -85,9 +85,9 @@ test('a table ends at a blank line, at a line without a pipe and at another bloc
 
 test('while streaming, the marks of a table that is not whole wait for the rest of it', () => {
   const shape = (source: string) => answerBlocks(source, true).map((block) => block.kind);
-  assert.deepEqual(shape('| A | B |\n| ---'), ['paragraph']);
-  assert.deepEqual(shape('| A | B |\n| --- | :'), ['paragraph']);
-  assert.deepEqual(shape('| A | B |\n| --- |'), ['paragraph']);
+  assert.deepEqual(shape('| A | B |\n| ---'), []);
+  assert.deepEqual(shape('| A | B |\n| --- | :'), []);
+  assert.deepEqual(shape('| A | B |\n| --- |'), []);
   assert.deepEqual(shape('| A | B |\n| --- | ---'), ['table']);
   assert.deepEqual(shape('| A | B |\n|---|---|\n|'), ['table']);
   assert.deepEqual(shape('| A | B |\n|---|---|\n| |'), ['table']);
@@ -98,10 +98,30 @@ test('while streaming, the marks of a table that is not whole wait for the rest 
 });
 
 test('while streaming, each row that arrives is drawn at once, a half row padded', () => {
-  assert.deepEqual(table('| A | B |\n|---|---|\n| 1 | 2 |\n| 3', true).rows, [
+  const block = table('| A | B |\n|---|---|\n| 1 | 2 |\n| 3', true);
+  assert.deepEqual(block.rows, [
     [text('1'), text('2')],
     [text('3'), []],
   ]);
+  // The last row holds one cell before it is padded: that cell is the one being written.
+  assert.equal(block.lastRowCells, 1);
+  assert.equal(table('| A | B |\n|---|---|\n| 1 | 2 |', true).lastRowCells, 2);
+  assert.equal(table('| A | B |\n|---|---|\n| 1 | 2 | 3 |', true).lastRowCells, 2);
+  assert.equal(table('| A | B |\n|---|---|', true).lastRowCells, 0);
+});
+
+test('while streaming, a last line that starts with a pipe outside a table waits for its delimiter row', () => {
+  const shape = (source: string) => answerBlocks(source, true).map((block) => block.kind);
+  assert.deepEqual(shape('| Name | Price |'), []);
+  assert.deepEqual(shape('Plans:\n| Name | Price |'), ['paragraph']);
+  assert.doesNotMatch(JSON.stringify(answerBlocks('Plans:\n| Name | Price |', true)), /Name/);
+  assert.deepEqual(shape('| Name | Price |\n|---|---|'), ['table']);
+  // The line shows once another line follows it or the answer is done.
+  assert.deepEqual(shape('| Name | Price |\nno table'), ['paragraph']);
+  assert.deepEqual(answerBlocks('| Name | Price |').map((block) => block.kind), ['paragraph']);
+  // A body row of an open table and a line in a code block are drawn as they arrive.
+  assert.equal(table('| A |\n|---|\n| Du', true).rows.length, 1);
+  assert.deepEqual(shape('\x60\x60\x60\n| x'), ['code']);
 });
 
 test('a quotation is the run of lines that start with the mark, read as blocks of its own', () => {
@@ -141,9 +161,10 @@ test('while streaming, a bare mark, a half fence and a half table in a quotation
   assert.deepEqual(answerBlocks('> text\n> ``', true), [
     { kind: 'quote', dir: 'ltr', blocks: [{ kind: 'paragraph', runs: text('text') }] },
   ]);
-  const quote = answerBlocks('> | A | B |\n> | ---', true)[0];
+  assert.deepEqual(answerBlocks('> | A | B |\n> | ---', true), []);
+  const quote = answerBlocks('> Plans:\n> | A | B |\n> | ---', true)[0];
   assert.deepEqual(quote.kind === 'quote' && quote.blocks.map((block) => block.kind), ['paragraph']);
-  assert.doesNotMatch(JSON.stringify(quote), /---/);
+  assert.doesNotMatch(JSON.stringify(quote), /---|\|/);
 });
 
 test('a quotation in the middle of a streaming answer keeps its own half marks', () => {

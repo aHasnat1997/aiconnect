@@ -16,8 +16,9 @@
 // deeper marks stay text, and every level reads its lines once more, so a line of marks costs a few readings
 // at most. The line after a quotation that has no `>` starts a block of its own. A table or a quotation
 // that has not arrived whole is drawn from the lines received so far, and what could be the start of its
-// marks waits (a bare `>` draws nothing, and a delimiter row of a table that is not whole waits for the
-// rest of it), so the visitor never sees the marks themselves.
+// marks waits (a bare `>` draws nothing, a delimiter row of a table that is not whole waits for the rest of
+// it, and a last line that starts with a pipe waits for the delimiter row that would make it a table's header),
+// so the visitor never sees the marks themselves.
 
 import { leadsToSitePage } from '@tensorpass/aiconnect';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
@@ -38,7 +39,11 @@ export type AnswerBlock =
   | { kind: 'code'; language: string; text: string }
   | { kind: 'rule' }
   // The direction is that of the first letter of the table or the quotation, where it has one.
-  | { kind: 'table'; align: TableAlign[]; header: InlineRun[][]; rows: InlineRun[][][]; dir?: 'rtl' | 'ltr' }
+  // `lastRowCells` counts the cells the last row holds before it is padded: the last of them is being written.
+  | {
+    kind: 'table'; align: TableAlign[]; header: InlineRun[][]; rows: InlineRun[][][]; lastRowCells: number;
+    dir?: 'rtl' | 'ltr';
+  }
   | { kind: 'quote'; blocks: AnswerBlock[]; dir?: 'rtl' | 'ltr' };
 
 // A bare address ends before a space, a closing bracket, a quote or an asterisk, and never on the
@@ -92,6 +97,8 @@ const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/;
 const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
 const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
 const QUOTE = /^ {0,3}>/;
+// A line that starts with a pipe, which may be the header row of a table whose delimiter row has not arrived.
+const TABLE_ROW = /^ {0,3}\|/;
 const QUOTE_MARK = /^ {0,3}> ?/;
 const QUOTE_DEPTH = 4;
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
@@ -403,7 +410,11 @@ function withDirection<Block extends Extract<AnswerBlock, { kind: 'table' | 'quo
 function tableBlock(source: TableSource): AnswerBlock {
   const cells = (row: string[]): InlineRun[][] => row.map(inlineRuns);
   return withDirection({
-    kind: 'table', align: source.align, header: cells(source.header), rows: source.rows.map(cells),
+    kind: 'table',
+    align: source.align,
+    header: cells(source.header),
+    rows: source.rows.map(cells),
+    lastRowCells: source.lastRowCells,
   });
 }
 
@@ -478,6 +489,9 @@ function readBlocks(reading: Reading): AnswerBlock[] {
       afterBlank = false;
       continue;
     }
+    if (streaming && at === lines.length - 1 && TABLE_ROW.test(line)) {
+      break;
+    }
     addLine(blocks, line, afterBlank);
     afterBlank = false;
   }
@@ -485,7 +499,8 @@ function readBlocks(reading: Reading): AnswerBlock[] {
 }
 
 // The blocks of an answer. While it streams, a last line that may be the start of a mark waits for the next
-// piece (endsInPartialMark), so the visitor never sees the marks themselves.
+// piece (endsInPartialMark), and so does a last line that starts with a pipe outside a table, which may be the
+// header row of a table whose delimiter row is still to come, so the visitor never sees the marks themselves.
 export function answerBlocks(text: string, streaming = false): AnswerBlock[] {
   return readBlocks({ lines: text.split(/\r?\n/), streaming, depth: 0 });
 }

@@ -1,6 +1,7 @@
 // A table of the answer: a header and the rows received so far, in a frame that scrolls sideways when the
 // columns are wider than the module, as a code block does, so a narrow popup or a phone keeps every word whole.
-// The caret goes inside the last cell, which keeps the table valid. A cell reads its own direction through
+// While the answer streams, the caret goes inside the cell being written, the last one the last row holds, which
+// keeps the table valid: `| Du` shows `Du` and the caret in the first column. A cell reads its own direction through
 // `dir="auto"` on its text, so a Latin title inside a Hebrew column does not move its column; the table itself
 // names the direction of its first letter, which a cell's own `dir` would otherwise hide from `auto`.
 
@@ -13,6 +14,7 @@ export interface AnswerTableProps {
   align: TableAlign[];
   header: InlineRun[][];
   rows: InlineRun[][][];
+  lastRowCells: number;
   dir?: 'rtl' | 'ltr';
   caret: ReactNode;
 }
@@ -21,9 +23,10 @@ function Cell({ runs, caret }: { runs: InlineRun[]; caret: ReactNode }) {
   return <span className="aic-cell-text" dir="auto"><Runs runs={runs} caret={caret} /></span>;
 }
 
-export function AnswerTable({ align, header, rows, dir, caret }: AnswerTableProps) {
+export function AnswerTable({ align, header, rows, lastRowCells, dir, caret }: AnswerTableProps) {
   const lastColumn = header.length - 1;
   const lastRow = rows.length - 1;
+  const writtenColumn = Math.min(Math.max(lastRowCells, 1), header.length) - 1;
   return (
     <div className="aic-table" tabIndex={0}>
       <table dir={dir}>
@@ -42,7 +45,7 @@ export function AnswerTable({ align, header, rows, dir, caret }: AnswerTableProp
               <tr key={line}>
                 {row.map((runs, column) => (
                   <td key={column} data-align={align[column] ?? undefined}>
-                    <Cell runs={runs} caret={line === lastRow && column === lastColumn ? caret : null} />
+                    <Cell runs={runs} caret={line === lastRow && column === writtenColumn ? caret : null} />
                   </td>
                 ))}
               </tr>

@@ -96,9 +96,13 @@ test('chunk-by-chunk streaming suppresses partial syntax and places the caret in
   const push = (delta: string) => page.evaluate((chunk) => (window as StreamWindow).__pushChunk?.(chunk), delta);
   const answer = page.locator('.aic-answer');
 
-  await push('| Plan | Price |\n| ---');
-  await expect(answer).toContainText('| Plan | Price |');
-  await expect(answer).not.toContainText('---');
+  await push('Plans');
+  await expect(answer).toHaveText('Plans');
+  // A header row waits for its delimiter row, so its pipes never show.
+  await push(':\n| Plan | Price |');
+  await expect(answer).toHaveText('Plans:');
+  await push('\n| ---');
+  await expect(answer).toHaveText('Plans:');
   await expect(answer.locator('table')).toHaveCount(0);
 
   await push(' | --- |\n|');
@@ -106,7 +110,18 @@ test('chunk-by-chunk streaming suppresses partial syntax and places the caret in
   await expect(answer.locator('table tbody')).toHaveCount(0);
   await expect(answer.locator('table thead th').nth(1).locator('.aic-caret')).toHaveCount(1);
 
-  await push(' Pro | $20 |\n\n>');
+  // The caret sits in the cell being written, the first one while `| Du` arrives.
+  await push(' Du');
+  const cells = answer.locator('table tbody td');
+  await expect(cells.nth(0)).toHaveText('Du');
+  await expect(cells.nth(0).locator('.aic-caret')).toHaveCount(1);
+  await expect(cells.nth(1).locator('.aic-caret')).toHaveCount(0);
+  await push('o | $2');
+  await expect(cells.nth(1)).toHaveText('$2');
+  await expect(cells.nth(1).locator('.aic-caret')).toHaveCount(1);
+  await expect(answer.locator('.aic-caret')).toHaveCount(1);
+
+  await push('0 |\n\n>');
   await expect(answer.locator('table tbody tr')).toHaveCount(1);
   await expect(answer.locator('blockquote')).toHaveCount(0);
   await expect(answer).not.toContainText('>');

@@ -165,7 +165,7 @@ test('a pipe table in the answer is drawn as a table in a frame that scrolls, wi
   assert.doesNotMatch(page, /\||---|\*\*|aic-caret/);
 });
 
-test('while the answer streams, the caret sits inside the last cell, and a half written delimiter is not shown', () => {
+test('while the answer streams, the caret sits in the cell being written, and half written marks wait', () => {
   const caret = '<span class="aic-caret" aria-hidden="true"></span>';
   const rows = drawAnswer('| A | B |\n|---|---|\n| 1 | 2', true);
   assert.ok(rows.includes(`<td><span class="aic-cell-text" dir="auto">2${caret}</span></td></tr></tbody>`), rows);
@@ -175,7 +175,13 @@ test('while the answer streams, the caret sits inside the last cell, and a half 
   assert.ok(header.includes(lastHeader), header);
   assert.doesNotMatch(header, /<tbody>/);
   const waiting = drawAnswer('| A | B |\n| ---', true);
-  assert.doesNotMatch(waiting, /---|<table>/);
+  assert.doesNotMatch(waiting, /---|<table>|\|/);
+  // The caret sits in the cell being written: `| Du` is the first cell of its row.
+  const first = drawAnswer('| Name | Price |\n|---|---|\n| Du', true);
+  assert.ok(first.includes(`<td><span class="aic-cell-text" dir="auto">Du${caret}</span></td><td>`), first);
+  // A header row waits for its delimiter row instead of showing its pipes.
+  assert.doesNotMatch(drawAnswer('| Name | Price |', true), /aic-answer|Name/);
+  assert.doesNotMatch(drawAnswer('Plans:\n| Name | Price |', true), /Name|\|/);
 });
 
 test('a Hebrew table and a quotation of a list name their direction, and a Latin title keeps to its cell', () => {

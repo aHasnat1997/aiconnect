@@ -16,6 +16,9 @@ export interface TableSource {
   header: string[];
   // Every row has as many cells as the header: a short row is padded, a long one cut.
   rows: string[][];
+  // How many cells the last body row holds before it is padded, at most the header's: while the answer streams,
+  // the last of them is the cell being written.
+  lastRowCells: number;
   // The lines the table takes, from its header on.
   taken: number;
 }
@@ -147,12 +150,15 @@ export function readTable(lines: string[], at: number, endsTable: (line: string)
     return null;
   }
   const rows: string[][] = [];
+  let lastRowCells = 0;
   let end = at + 2;
   while (end < lines.length && lines[end].includes('|') && !endsTable(lines[end])) {
-    rows.push(fitted(splitRow(lines[end]), align.length));
+    const cells = splitRow(lines[end]);
+    rows.push(fitted(cells, align.length));
+    lastRowCells = Math.min(cells.length, align.length);
     end += 1;
   }
-  return { align, header: names, rows, taken: end - at };
+  return { align, header: names, rows, lastRowCells, taken: end - at };
 }
 
 /**

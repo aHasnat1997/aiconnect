@@ -19,7 +19,10 @@ function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
     return <><hr />{caret}</>;
   }
   if (block.kind === 'table') {
-    return <AnswerTable align={block.align} header={block.header} rows={block.rows} dir={block.dir} caret={caret} />;
+    const { align, header, rows, lastRowCells, dir } = block;
+    return (
+      <AnswerTable align={align} header={header} rows={rows} lastRowCells={lastRowCells} dir={dir} caret={caret} />
+    );
   }
   if (block.kind === 'quote') {
     // The caret follows the last block of the quotation, where the answer is still being written.
