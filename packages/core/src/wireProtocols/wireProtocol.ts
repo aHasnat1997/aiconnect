@@ -65,6 +65,28 @@ export function unsupported(what: string): WalletRequestError {
   return new WalletRequestError(`AI Wallet does not take ${what}`, 400);
 }
 
+// A request whose field holds a value of the wrong shape, which the provider answers with a 400 naming the field.
+export function invalidField(field: string, expected: string): WalletRequestError {
+  return new WalletRequestError(`The field ${field} of the request is not ${expected}`, 400);
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// The objects of a list the request holds, none when the field is missing or null. Any other value is the app's
+// mistake: read as a list it would throw a TypeError, a 500 the SDKs try again, and a string would read as its
+// characters.
+export function objectList<T>(value: T[] | null | undefined, field: string): T[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value) || !value.every(isObject)) {
+    throw invalidField(field, 'a list of objects');
+  }
+  return value;
+}
+
 // A tool choice that names no tool: the mode a list of allowed tools comes with.
 export type ToolMode = Extract<ToolChoice, string>;
 

@@ -12,8 +12,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, unsupported,
-  userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, invalidField, objectList, requestToolArguments,
+  toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -106,7 +106,7 @@ function partsOf(content: WireMessage['content']): ContentPart[] {
   if (typeof content === 'string') {
     return content ? [{ type: 'text', text: content }] : [];
   }
-  return (content ?? []).map(partOf);
+  return objectList(content, 'content').map(partOf);
 }
 
 // A chat completions tool message holds text only (`ChatCompletionToolMessageParam` in the OpenAI SDK), so OpenAI
@@ -123,9 +123,12 @@ function toolMessageText(parts: ContentPart[]): string {
 }
 
 function assistantMessage(message: WireMessage, names: Map<string, string>): ChatMessage {
-  const toolCalls: ToolCall[] = (message.tool_calls ?? []).map((call) => ({
-    id: call.id, name: call.function.name, arguments: requestToolArguments(call.function.arguments),
-  }));
+  const toolCalls: ToolCall[] = objectList(message.tool_calls, 'tool_calls').map((call) => {
+    if (typeof call.function !== 'object' || call.function === null) {
+      throw invalidField('tool_calls.function', 'an object');
+    }
+    return { id: call.id, name: call.function.name, arguments: requestToolArguments(call.function.arguments) };
+  });
   toolCalls.forEach((call) => names.set(call.id, call.name));
   // A refused answer comes back with its words in `refusal` and no content. They stay in the conversation, as the
   // words of a refusal part do, so the model reads what it answered.
@@ -155,8 +158,11 @@ function readMessages(messages: WireMessage[]): ChatMessage[] {
   });
 }
 
-function readTools(tools?: WireTool[]): ToolDefinition[] | undefined {
-  return tools?.map((tool) => {
+function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
+  if (tools === undefined || tools === null) {
+    return undefined;
+  }
+  return objectList(tools, 'tools').map((tool) => {
     if (tool.type !== 'function' || !tool.function) {
       throw unsupported(`${tool.type} tools`);
     }
@@ -184,7 +190,7 @@ function readAllowedTools(allowed: AllowedTools | undefined, tools: ToolDefiniti
   if (mode !== 'auto' && mode !== 'required') {
     throw unsupported(`the ${mode ?? 'missing'} mode of allowed_tools`);
   }
-  const names = (allowed?.tools ?? []).map((entry) => {
+  const names = objectList(allowed?.tools, 'allowed_tools.tools').map((entry) => {
     if (entry.type !== 'function') {
       throw unsupported(`${entry.type} tools in allowed_tools`);
     }
@@ -249,7 +255,7 @@ function read(body: Record<string, unknown>): WireRequest {
   const { tools, toolChoice } = readToolUse(chat);
   return {
     request: {
-      messages: readMessages(chat.messages ?? []),
+      messages: readMessages(objectList(chat.messages, 'messages')),
       tools,
       options: {
         maxTokens: chat.max_completion_tokens ?? chat.max_tokens,

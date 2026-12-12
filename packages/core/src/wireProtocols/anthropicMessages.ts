@@ -16,7 +16,7 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, toolNameOf, toolResultContent, unsupported, userContent,
+  EMPTY_PARAMETERS, errorType, filePart, objectList, toolNameOf, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -81,11 +81,11 @@ const TOOL_CHOICES: Record<string, ToolChoice> = { auto: 'auto', any: 'required'
 // counted nothing.
 const NOTHING_COUNTED = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
-function blocksOf(content: string | WireBlock[] | undefined): WireBlock[] {
+function blocksOf(content: string | WireBlock[] | undefined, field = 'content'): WireBlock[] {
   if (typeof content === 'string') {
     return content ? [{ type: 'text', text: content }] : [];
   }
-  return (content ?? []).filter((block) => !SKIPPED_BLOCKS.has(block.type));
+  return objectList(content, field).filter((block) => !SKIPPED_BLOCKS.has(block.type));
 }
 
 function imageUrl(source: NonNullable<WireBlock['source']>): string {
@@ -156,15 +156,18 @@ function readAssistant(blocks: WireBlock[], names: Map<string, string>): ChatMes
 
 function readMessages(body: MessagesBody): ChatMessage[] {
   const names = new Map<string, string>();
-  const system = textOf(blocksOf(body.system).map(partOf));
-  const conversation = (body.messages ?? []).flatMap((message) => (message.role === 'assistant'
+  const system = textOf(blocksOf(body.system, 'system').map(partOf));
+  const conversation = objectList(body.messages, 'messages').flatMap((message) => (message.role === 'assistant'
     ? [readAssistant(blocksOf(message.content), names)]
     : readUser(blocksOf(message.content), names)));
   return system ? [{ role: 'system', content: system }, ...conversation] : conversation;
 }
 
-function readTools(tools?: WireTool[]): ToolDefinition[] | undefined {
-  return tools?.map((tool) => {
+function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
+  if (tools === undefined || tools === null) {
+    return undefined;
+  }
+  return objectList(tools, 'tools').map((tool) => {
     if (tool.type && tool.type !== 'custom') {
       throw unsupported(`the ${tool.type} tool`);
     }

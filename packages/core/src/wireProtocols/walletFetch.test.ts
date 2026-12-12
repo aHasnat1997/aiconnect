@@ -1,3 +1,6 @@
+// AiConnect.fetch at its edge: a request the SDK stops before the visitor approves the site, and a body or a field
+// of the wrong shape, each answered in the protocol's own error before any connection.
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import OpenAI from 'openai';
@@ -111,39 +114,45 @@ test('non-object JSON bodies answer 400 in each protocol error shape without con
   assert.equal(connected, 0);
 });
 
-test('malformed request fields answer 400 across all four protocols instead of leaking a 500 TypeError', async () => {
+// Each field a reader reads as a list of objects answers a 400 that names it when it holds anything else, where the
+// reader threw a TypeError, a 500 the SDKs try again, or read a text as its characters.
+test('a field of the wrong shape answers 400 naming the field, in each protocol, without connecting', async () => {
   let connected = 0;
   const walletFetch = createWalletFetch(async () => {
     connected += 1;
     throw new Error('should not connect');
   });
-  const cases: { url: string; errorType: string; body: Record<string, unknown> }[] = [
-    { url: CHAT_URL, errorType: 'invalid_request_error', body: { messages: 'hi' } },
-    { url: CHAT_URL, errorType: 'invalid_request_error', body: { messages: [null] } },
-    { url: CHAT_URL, errorType: 'invalid_request_error', body: { messages: [{ role: 'user', content: 5 }] } },
-    { url: CHAT_URL, errorType: 'invalid_request_error', body: { tools: [null] } },
-    { url: PROTOCOL_ENDPOINTS[1].url, errorType: 'invalid_request_error', body: { input: 5 } },
-    { url: PROTOCOL_ENDPOINTS[1].url, errorType: 'invalid_request_error', body: { tools: [null] } },
-    { url: PROTOCOL_ENDPOINTS[2].url, errorType: 'invalid_request_error', body: { messages: 'hi' } },
-    {
-      url: PROTOCOL_ENDPOINTS[2].url,
-      errorType: 'invalid_request_error',
-      body: { messages: [{ role: 'user', content: 5 }] },
-    },
-    { url: PROTOCOL_ENDPOINTS[2].url, errorType: 'invalid_request_error', body: { tools: [null] } },
-    { url: PROTOCOL_ENDPOINTS[3].url, errorType: 'INVALID_ARGUMENT', body: { contents: [null] } },
-    { url: PROTOCOL_ENDPOINTS[3].url, errorType: 'INVALID_ARGUMENT', body: { tools: [null] } },
+  const [chat, responses, messages, gemini] = PROTOCOL_ENDPOINTS;
+  const call = { role: 'assistant', tool_calls: [{ id: 'a' }] };
+  const cases: [typeof PROTOCOL_ENDPOINTS[number], Record<string, unknown>, string][] = [
+    [chat, { messages: 'hi' }, 'messages'],
+    [chat, { messages: [null] }, 'messages'],
+    [chat, { messages: [{ role: 'user', content: 5 }] }, 'content'],
+    [chat, { messages: [call] }, 'tool_calls.function'],
+    [chat, { messages: [{ role: 'assistant', tool_calls: 'a' }] }, 'tool_calls'],
+    [chat, { tools: [null] }, 'tools'],
+    [responses, { input: 5 }, 'input'],
+    [responses, { input: [{ role: 'user', content: [7] }] }, 'content'],
+    [responses, { input: [{ type: 'function_call_output', call_id: 'c', output: 5 }] }, 'output'],
+    [responses, { tools: [null] }, 'tools'],
+    [messages, { messages: 'hi' }, 'messages'],
+    [messages, { messages: [{ role: 'user', content: 5 }] }, 'content'],
+    [messages, { tools: [null] }, 'tools'],
+    [messages, { system: [7] }, 'system'],
+    [gemini, { contents: [null] }, 'contents'],
+    [gemini, { contents: [{ role: 'user', parts: 'hi' }] }, 'parts'],
+    [gemini, { tools: [null] }, 'tools'],
+    [gemini, { tools: [{ functionDeclarations: 'search' }] }, 'functionDeclarations'],
   ];
-  for (const item of cases) {
-    const response = await walletFetch(item.url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(item.body),
+  for (const [endpoint, body, field] of cases) {
+    const response = await walletFetch(endpoint.url, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    assert.equal(response.status, 400, `${item.url} with ${JSON.stringify(item.body)}`);
+    assert.equal(response.status, 400, `${endpoint.name} with ${JSON.stringify(body)}`);
     const payload = await response.json() as { error: { type?: string; status?: string; message: string } };
-    assert.equal(payload.error.type ?? payload.error.status, item.errorType);
-    assert.doesNotMatch(payload.error.message, /is not a function|Cannot read properties/);
+    assert.equal(payload.error.type ?? payload.error.status, endpoint.errorType);
+    const expected = field === 'tool_calls.function' ? 'an object' : 'a list of objects';
+    assert.equal(payload.error.message, `The field ${field} of the request is not ${expected}`);
   }
   assert.equal(connected, 0);
 });

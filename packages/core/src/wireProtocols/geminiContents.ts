@@ -13,7 +13,7 @@ import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, toolResultContent, unsupported, userContent,
+  allowedToolUse, EMPTY_PARAMETERS, filePart, LOGPROBS, objectList, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, ToolMode, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -173,7 +173,7 @@ function answeredCall(reading: Reading, response: NonNullable<WirePart['function
 // only (`FunctionResponsePart` in @google/genai). A file there is refused.
 function functionResult(response: NonNullable<WirePart['functionResponse']>): string | ToolResultPart[] {
   const text = JSON.stringify(response.response ?? {});
-  const media = (response.parts ?? []).map((part) => partOf(part as WirePart));
+  const media = objectList(response.parts, 'parts').map((part) => partOf(part as WirePart));
   return media.length ? toolResultContent([{ type: 'text', text }, ...media]) : text;
 }
 
@@ -195,12 +195,12 @@ function readMessages(body: GenerateBody): ChatMessage[] {
   const reading: Reading = { messages: [], open: [], calls: 0 };
   const system = typeof body.systemInstruction === 'string'
     ? body.systemInstruction
-    : textOf((body.systemInstruction?.parts ?? []).map(partOf));
+    : textOf(objectList(body.systemInstruction?.parts, 'parts').map(partOf));
   if (system) {
     reading.messages.push({ role: 'system', content: system });
   }
-  for (const content of body.contents ?? []) {
-    const parts = (content.parts ?? []).filter((part) => !part.thought);
+  for (const content of objectList(body.contents, 'contents')) {
+    const parts = objectList(content.parts, 'parts').filter((part) => !part.thought);
     if (content.role === 'model') {
       readModel(reading, parts);
     } else {
@@ -214,11 +214,12 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
   if (!tools) {
     return undefined;
   }
-  return [tools].flat().flatMap((tool) => {
+  return objectList([tools].flat(), 'tools').flatMap((tool) => {
     if (!tool.functionDeclarations) {
       throw unsupported(`the ${Object.keys(tool).join(', ')} tool`);
     }
-    return tool.functionDeclarations.map(({ name, description = '', parameters, parametersJsonSchema }) => ({
+    const declarations = objectList(tool.functionDeclarations, 'functionDeclarations');
+    return declarations.map(({ name, description = '', parameters, parametersJsonSchema }) => ({
       name,
       description,
       inputSchema: parametersJsonSchema ?? (parameters ? jsonSchemaOf(parameters) : EMPTY_PARAMETERS),

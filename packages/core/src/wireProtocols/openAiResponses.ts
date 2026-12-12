@@ -17,8 +17,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, requestToolArguments, toolNameOf, toolResultContent,
-  unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, objectList, requestToolArguments, toolNameOf,
+  toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -123,11 +123,11 @@ function partOf(part: InputPart): ContentPart {
   throw unsupported(`${part.type} content`);
 }
 
-function partsOf(content: string | InputPart[] | undefined): ContentPart[] {
+function partsOf(content: string | InputPart[] | undefined, field: string): ContentPart[] {
   if (typeof content === 'string') {
     return content ? [{ type: 'text', text: content }] : [];
   }
-  return (content ?? []).map(partOf);
+  return objectList(content, field).map(partOf);
 }
 
 // The id that ties a function call to its output, which neither may leave out.
@@ -154,7 +154,7 @@ function readFunctionCall({ messages, names }: Reading, item: InputItem): void {
 }
 
 function readMessage(item: InputItem): ChatMessage {
-  const parts = partsOf(item.content);
+  const parts = partsOf(item.content, 'content');
   switch (item.role) {
     case 'system':
     case 'developer':
@@ -184,7 +184,7 @@ function readItem(reading: Reading, item: InputItem): void {
     readFunctionCall(reading, item);
   } else if (item.type === 'function_call_output') {
     const toolCallId = callIdOf(item);
-    const content = toolResultContent(partsOf(item.output));
+    const content = toolResultContent(partsOf(item.output, 'output'));
     reading.messages.push({ role: 'tool', toolCallId, name: toolNameOf(reading.names, toolCallId), content });
   } else if (item.type === undefined || item.type === 'message') {
     reading.messages.push(readMessage(item));
@@ -198,13 +198,18 @@ function readInput(body: ResponsesBody, answered: AnsweredMessages): ChatMessage
   if (body.instructions) {
     reading.messages.push({ role: 'system', content: body.instructions });
   }
-  const items = typeof body.input === 'string' ? [{ role: 'user', content: body.input }] : body.input ?? [];
+  const items = typeof body.input === 'string'
+    ? [{ role: 'user', content: body.input }]
+    : objectList(body.input, 'input');
   items.forEach((item) => readItem(reading, item));
   return reading.messages;
 }
 
-function readTools(tools?: WireTool[]): ToolDefinition[] | undefined {
-  return tools?.map((tool) => {
+function readTools(tools?: WireTool[] | null): ToolDefinition[] | undefined {
+  if (tools === undefined || tools === null) {
+    return undefined;
+  }
+  return objectList(tools, 'tools').map((tool) => {
     if (tool.type !== 'function' || !tool.name) {
       throw unsupported(`${tool.type} tools`);
     }
@@ -230,7 +235,7 @@ function readAllowedTools(mode: string | undefined, listed: AllowedTool[] = [], 
   if (mode !== 'auto' && mode !== 'required') {
     throw unsupported(`the ${mode ?? 'missing'} mode of allowed_tools`);
   }
-  const names = listed.map((entry) => {
+  const names = objectList(listed, 'tool_choice.tools').map((entry) => {
     if (entry.type !== 'function') {
       throw unsupported(`${entry.type} tools in allowed_tools`);
     }
