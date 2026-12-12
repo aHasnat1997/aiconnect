@@ -75,6 +75,18 @@ test('a heading loses its closing run of #, and keeps a # that is part of its wo
   ]);
 });
 
+test('a <br> breaks the line of a paragraph, a heading and a list item', () => {
+  const lineBreak = { kind: 'text', text: '\n' };
+  assert.deepEqual(answerBlocks('Open<br>daily\n\n## Menu<br/>today\n\n- 1 user<BR>5 GB'), [
+    { kind: 'paragraph', runs: [{ kind: 'text', text: 'Open' }, lineBreak, { kind: 'text', text: 'daily' }] },
+    { kind: 'heading', runs: [{ kind: 'text', text: 'Menu' }, lineBreak, { kind: 'text', text: 'today' }] },
+    {
+      kind: 'list', ordered: false, dir: 'ltr',
+      items: [[{ kind: 'text', text: '1 user' }, lineBreak, { kind: 'text', text: '5 GB' }]],
+    },
+  ]);
+});
+
 test('a line of three dashes, asterisks or underscores or more is a divider', () => {
   const text = (divider: string) => `Shipping takes 3 days.\n\n${divider}\n\nReturns are free.`;
   for (const divider of ['---', '***', '___', '* * *', '- - -', '_ _ _', '-----', '   ---', '---  ']) {
